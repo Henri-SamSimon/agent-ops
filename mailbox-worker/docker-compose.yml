@@ -1,0 +1,49 @@
+# Keep this in its own directory (e.g. ~/mailbox-worker/) so it runs as its own
+# Compose project, with its own network, separate from other-app and anything else.
+#
+# Deliberately absent, and worth keeping absent:
+#   - no ports:            nothing here needs to be reachable
+#   - no docker.sock:      a container that can drive Docker owns the host
+#   - no shared volumes:   no path into your other stacks
+#   - no external network: it cannot see other-app, and other-app cannot see it
+
+services:
+  worker:
+    build: .
+    image: mailbox-worker:local
+    container_name: mailbox-worker
+    restart: unless-stopped
+
+    volumes:
+      # The only persistent state: the repo, Claude's credentials, Herdr's
+      # session data. Populated from the image on first creation.
+      - worker-home:/home/worker
+
+    environment:
+      MAILBOX_REPO: /home/worker/mailbox-repo
+      MAILBOX_AGENT: claude-worker
+
+    # Herdr's panes are PTYs it creates itself, but keeping a TTY attached
+    # makes `docker compose exec` sessions behave normally.
+    tty: true
+
+    # Give the watcher time to finish an in-flight push before SIGKILL.
+    stop_grace_period: 60s
+
+    # An agent loop that misbehaves should not take the host down with it.
+    # Raise if Claude gets OOM-killed on large tasks.
+    mem_limit: 2g
+    cpus: 1.5
+    pids_limit: 512
+
+    security_opt:
+      - no-new-privileges:true
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  worker-home:

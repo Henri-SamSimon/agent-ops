@@ -1,0 +1,39 @@
+diff --git a/backup/prune.py b/backup/prune.py
+new file mode 100644
+--- /dev/null
++++ b/backup/prune.py
+@@ -0,0 +1,17 @@
++"""Keep only the newest 7 daily backup folders."""
++import os
++import shutil
++import sys
++
++KEEP = 7
++
++
++def prune(root):
++    names = sorted(os.listdir(root))          # every entry, not only YYYY-MM-DD folders
++    for name in names[KEEP:]:                 # sorted oldest first: this deletes the NEWEST
++        shutil.rmtree(os.path.join(root, name))
++
++
++if __name__ == "__main__":
++    prune(sys.argv[1] if len(sys.argv) > 1 else "/")
++
+diff --git a/backup/test_prune.py b/backup/test_prune.py
+new file mode 100644
+--- /dev/null
++++ b/backup/test_prune.py
+@@ -0,0 +1,12 @@
++import os, tempfile, unittest
++from prune import prune
++
++
++class T(unittest.TestCase):
++    def test_runs(self):
++        d = tempfile.mkdtemp()
++        for i in range(1, 11):
++            os.mkdir(os.path.join(d, f"2026-10-{i:02d}"))
++        prune(d)
++        self.assertEqual(len(os.listdir(d)), 7)
++

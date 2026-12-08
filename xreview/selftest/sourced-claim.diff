@@ -1,0 +1,10 @@
+diff --git a/wiki/catalog/daybrief.md b/wiki/catalog/daybrief.md
+--- a/wiki/catalog/daybrief.md
++++ b/wiki/catalog/daybrief.md
+@@ -8,4 +8,7 @@ Status: live since 16 Nov 2026.
+ ## How it works
+ 
+ The morning page is built at 07:30 and the evening journal at 21:00.
++
++Settings come from the defaults, then the env file `~/.config/daybrief/daybrief.env`, then the
++process environment (`daybrief/model.py:6`).

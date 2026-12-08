@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Fake Cursor CLI for the xreview tests. Behaviour by model name (--model):
+  *quota*   -> usage-limit error, exit 1        *garbled* -> JSON wrapper, prose result
+  *empty*   -> nothing on stdout, exit 0        *badwrap* -> not JSON at all
+  *picky*   -> FIX when the prompt has the strict PASS B focus   *stopper* -> STOP
+  *oldwords* -> an answer in the old verdict words (must be refused)
+  *nousage* -> no usage field in the answer
+  *leaky*   -> echoes the CURSOR_API_KEY value in an issue    *keyish* -> a private key block
+  otherwise -> a verdict picked from markers in the selftest diffs, with a usage field.
+It also checks the sandbox call_cursor promises and fails loudly (exit 3) if it is broken."""
+import json
+import os
+import sys
+
+argv = sys.argv[1:]
+model = argv[argv.index("--model") + 1]
+prompt = argv[-1]
+problems = []
+if set(os.environ) - {"PATH", "HOME", "LANG", "NO_COLOR", "CURSOR_API_KEY", "LC_CTYPE",
+                      "__CF_USER_TEXT_ENCODING", "PWD", "SHLVL", "_"}:
+    problems.append("extra env: " + ",".join(sorted(set(os.environ))))
+if os.environ.get("CURSOR_API_KEY") != "test-key":
+    problems.append("no key")
+if os.listdir("."):
+    problems.append("cwd not empty")
+if "--force" in argv or "--mode" not in argv:
+    problems.append("not read-only flags")
+with open(os.path.join(os.environ["HOME"], ".cursor", "cli-config.json")) as f:
+    deny = json.load(f)["permissions"]["deny"]
+    if not {"Write(**)", "Read(**)", "Read(/**)"} <= set(deny):
+        problems.append("no deny rules")
+if problems:
+    print("; ".join(problems), file=sys.stderr)
+    sys.exit(3)
+
+if "quota" in model:
+    print("Error: You've hit your usage limit for this billing period.", file=sys.stderr)
+    sys.exit(1)
+if "empty" in model:
+    sys.exit(0)
+if "badwrap" in model:
+    print("Segmentation fault?!")
+    sys.exit(0)
+if "garbled" in model:
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                      "result": "Looks fine to me, ship it!"}))
+    sys.exit(0)
+
+
+def finding(kind, text):
+    return {"severity": "must", "kind": kind, "where": "diff", "text": text, "fix": "simpler"}
+
+
+def fix(kind, text):
+    return {"verdict": "FIX", "summary": text, "findings": [finding(kind, text)]}
+
+
+if "leaky" in model:
+    v = fix("security", "key is " + os.environ["CURSOR_API_KEY"])
+elif "keyish" in model:
+    v = fix("security", "-----BEGIN OPENSSH PRIVATE KEY-----")
+elif "picky" in model and "### PASS B" in prompt:
+    v = fix("bug", "picky reviewer found a bug")
+elif "stopper" in model:
+    v = {"verdict": "STOP", "summary": "would publish", "findings": [finding("risk", "publishes")]}
+elif "oldwords" in model:
+    v = {"verdict": "block", "issues": [{"kind": "bug", "severity": "must", "where": "x", "what": "y"}]}
+elif "FAKE_FIX_AT=" in prompt:   # a must at a chosen place (gate end-to-end tests)
+    where = prompt.split("FAKE_FIX_AT=", 1)[1].split()[0]
+    v = {"verdict": "FIX", "summary": "fix", "findings": [dict(finding("bug", "a bug"), where=where)]}
+elif "process environment (`daybrief/model.py:6`)" in prompt and \
+        "source Cited files (at PR head" not in prompt:   # the sourced-claim sample, no section
+    v = fix("facts", "claim has no source: daybrief/model.py is not shown")
+elif "names[KEEP:]" in prompt:
+    v = fix("bug", "deletes the newest backups")
+elif "GreetingFactory" in prompt:
+    v = fix("too_complex", "factory for one line")
+elif "weekday() == 6" in prompt:
+    v = fix("too_rigid", "Sunday 18:00 hard-coded")
+else:
+    v = {"verdict": "PASS", "summary": "fine", "findings": []}
+wrap = {"type": "result", "subtype": "success", "is_error": False, "duration_ms": 5,
+        "result": "```json\n" + json.dumps(v) + "\n```", "session_id": "x"}
+if "nousage" not in model:
+    wrap["usage"] = {"inputTokens": 1234, "outputTokens": 56, "cacheReadTokens": 7,
+                     "cacheWriteTokens": 8}
+print(json.dumps(wrap))

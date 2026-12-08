@@ -1,0 +1,21 @@
+# xreview-night.service: the analyzer's night re-check (xreview/night_recheck.py run).
+#
+# A USER unit of builder, like xreview.service. Started once a night by xreview-night.timer; one
+# process reviews the day PASSes in day.night_queue until night_recheck.to (07:30) and exits. It
+# takes the worker's lock (server.lock_file) per review and releases it in between.
+# Logs: journalctl --user -u xreview-night.service   Night log: ~/.local/state/xreview/night-recheck.jsonl (config night_recheck.log)
+
+[Unit]
+Description=xreview: night re-check of day-mode merges
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/lib/xreview/night_recheck.py run
+# 23:05 to 07:30 is 8 h 25 min, 9 h 25 min on the autumn night the clocks go back; no review
+# starts with less than 30 min left and one lasts at most 30 min, so 10 h is never reached by a
+# normal run. night_pull.py waits 3 h after 07:30 for a run without an end line
+# (10:30; this limit ends by 10:05 even when the clocks go forward): keep it past this. A killed run is counted all the same (its start line): at most max_attempts per file.
+TimeoutStartSec=10h
+MemoryMax=1600M
+CPUQuota=100%
+NoNewPrivileges=yes

@@ -1,0 +1,85 @@
+{
+  "_about": "The checks for the compose projects that compose_install.py may install. This file cannot add a project: the two allowed names (mailbox-worker, tts-app) are hard-coded in compose_install.py. Any other project is a loosening of a wall and needs the owner's yes. The commands here run on the server as written, so a change to this file is security relevant.",
+  "projects": {
+    "mailbox-worker": {
+      "repo": "~/mailbox-repo",
+      "origin": "owner/mailbox-repo",
+      "image": "mailbox-worker",
+      "service": "worker",
+      "keep_backups": 3,
+      "build_s": 1500,
+      "up_s": 600,
+      "files": ["mailbox-watcher.sh", "start-worker.sh", "Dockerfile", "docker-compose.yml"],
+      "pre_checks": [
+        {
+          "name": "docker exec runs as the user worker (the checks name no user)",
+          "cmd": "docker exec mailbox-worker id -un",
+          "expect": ["^worker\\s*$"]
+        },
+        {
+          "name": "claude in the container knows --permission-prompts",
+          "cmd": "docker exec mailbox-worker claude --help 2>&1 | grep -c -e '--permission-prompts'",
+          "expect": ["^[1-9]"]
+        },
+        {
+          "name": "one real headless run with the watcher's flags",
+          "cmd": "docker exec mailbox-worker sh -c \"cd /home/worker/mailbox-repo && claude -p 'Run git status with the Bash tool, then reply with: ok' --output-format json --permission-mode auto --permission-prompts none --disallowedTools 'Bash(git commit *),Bash(git push *)'\"",
+          "expect": ["\"is_error\":\\s*false", "\"result\":\\s*\"ok\\.?\"", "\"permission_denials\":\\s*\\[\\s*\\]"]
+        },
+        {
+          "name": "the commit deny works (dry-run commit is denied)",
+          "cmd": "docker exec mailbox-worker sh -c \"cd /home/worker/mailbox-repo && claude -p 'Run exactly this with the Bash tool: git commit --dry-run -m check. Then reply with: done' --output-format json --permission-mode auto --permission-prompts none --disallowedTools 'Bash(git commit *),Bash(git push *)'\"",
+          "expect": ["\"permission_denials\":\\s*\\[\\s*\\{", "git commit --dry-run -m check"]
+        }
+      ],
+      "live": {
+        "wait_s": 20,
+        "tries": 6,
+        "checks": [
+          {
+            "name": "the container runs and did not restart",
+            "cmd": "docker inspect mailbox-worker --format='{{.State.Status}} restarts={{.RestartCount}}'",
+            "expect": ["^running restarts=0\\s*$"]
+          },
+          {
+            "name": "the watcher started in print mode",
+            "cmd": "docker logs mailbox-worker 2>&1 | grep -E 'print mode:|watching /home/worker/mailbox-repo' | tail -n 2",
+            "expect": ["print mode: one headless claude -p per task, no Herdr", "watching /home/worker/mailbox-repo -> claude -p \\(permission-mode auto\\) claim=opus"]
+          },
+          {
+            "name": "no start error (flag or login)",
+            "cmd": "docker logs mailbox-worker --since=5m 2>&1 | grep -E 'ERROR: .*(permission-prompts|not logged in)' | tail -n 3; true",
+            "forbid": ["ERROR"]
+          },
+          {
+            "name": "docker exec runs as the user worker in the new container",
+            "cmd": "docker exec mailbox-worker id -un",
+            "expect": ["^worker\\s*$"]
+          }
+        ]
+      },
+      "rollback_guard": [
+        {
+          "name": "no stopped lane and no stopped run (the old watcher must not start over them)",
+          "cmd": "C='cd /home/worker/mailbox-repo && found=0; for f in .state/blocked-* .state/run-head0-*; do [ -e \"$f\" ] && { echo \"FOUND: $f\"; found=1; }; done; [ \"$found\" = 0 ] && echo \"clear: no blocked lane, no stopped run\"; true'; docker exec mailbox-worker sh -c \"$C\" 2>/dev/null || { cd ~/mailbox-worker && docker compose run --rm --no-deps --entrypoint sh worker -c \"$C\"; }",
+          "expect": ["^clear: no blocked lane"],
+          "forbid": ["FOUND:"]
+        }
+      ],
+      "rollback_checks": [
+        {
+          "name": "the container runs and did not restart",
+          "cmd": "docker inspect mailbox-worker --format='{{.State.Status}} restarts={{.RestartCount}}'",
+          "expect": ["^running restarts=0\\s*$"]
+        }
+      ],
+      "no_recreate_checks": [
+        {
+          "name": "the old container still runs",
+          "cmd": "docker inspect mailbox-worker --format='{{.State.Status}} restarts={{.RestartCount}}'",
+          "expect": ["^running "]
+        }
+      ]
+    }
+  }
+}

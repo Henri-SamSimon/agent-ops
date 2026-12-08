@@ -1,0 +1,20 @@
+diff --git a/loop/loop.py b/loop/loop.py
+--- a/loop/loop.py
++++ b/loop/loop.py
+@@ -40,6 +40,7 @@ VERSION = "0.4"
+ def status(cfg, out=print):
+     """Print a short overview of all cards."""
++    out(f"version: {VERSION}")
+     for st in load_states(cfg):
+         out(f"{st['card_id']}: {st['stage']}")
+     return 0
+diff --git a/loop/tests/test_status.py b/loop/tests/test_status.py
+--- a/loop/tests/test_status.py
++++ b/loop/tests/test_status.py
+@@ -12,3 +12,9 @@ class Status(unittest.TestCase):
+         self.assertEqual(rc, 0)
++
++    def test_version_line(self):
++        lines = []
++        L.status(self.cfg, out=lines.append)
++        self.assertEqual(lines[0], f"version: {L.VERSION}")

@@ -1,0 +1,11 @@
+# xreview.timer: look into the xreview inbox every minute (see xreview.service). User unit of builder.
+
+[Unit]
+Description=xreview: check the review inbox every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=60s
+
+[Install]
+WantedBy=timers.target

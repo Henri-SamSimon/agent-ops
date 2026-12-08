@@ -1,0 +1,7 @@
+# Private repo mode for box_job.sh. One line per excluded path:
+#   <repo folder (~/... or absolute)> <excluded path (a folder ending in "/" or a file)>
+# A listed repo never sends its history to the worker box: only one parentless commit of the
+# base tree minus these paths. A repo with private data that is not listed here is refused.
+# Example (not active):
+#   ~/notes-v2 private/
+#   ~/notes-v2 data/store.json

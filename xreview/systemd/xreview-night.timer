@@ -1,0 +1,11 @@
+# xreview-night.timer: starts the analyzer's night re-check once a night (see xreview-night.service).
+# User unit of builder. 23:05 Vienna time, just after night_recheck.from (23:00) in config.json.
+
+[Unit]
+Description=xreview: night re-check, once a night at 23:05
+
+[Timer]
+OnCalendar=*-*-* 23:05:00 Europe/Vienna
+
+[Install]
+WantedBy=timers.target

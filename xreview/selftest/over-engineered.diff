@@ -1,0 +1,99 @@
+diff --git a/daybrief/greetings/__init__.py b/daybrief/greetings/__init__.py
+new file mode 100644
+--- /dev/null
++++ b/daybrief/greetings/__init__.py
+@@ -0,0 +1,3 @@
++from .registry import GreetingRegistry
++from .providers import StaticGreetingProvider, GreetingProviderBase
++from .factory import GreetingFactory
+diff --git a/daybrief/greetings/providers.py b/daybrief/greetings/providers.py
+new file mode 100644
+--- /dev/null
++++ b/daybrief/greetings/providers.py
+@@ -0,0 +1,24 @@
++import abc
++
++
++class GreetingProviderBase(abc.ABC):
++    """Pluggable greeting source (static, LLM, remote API, i18n...)."""
++
++    @abc.abstractmethod
++    def greet(self, ctx: dict) -> str: ...
++
++    def priority(self) -> int:
++        return 0
++
++
++class StaticGreetingProvider(GreetingProviderBase):
++    def __init__(self, text="Good morning, owner!"):
++        self.text = text
++
++    def greet(self, ctx):
++        return self.text
++
++
++class FutureLLMGreetingProvider(GreetingProviderBase):
++    def greet(self, ctx):
++        raise NotImplementedError("planned")
+diff --git a/daybrief/greetings/registry.py b/daybrief/greetings/registry.py
+new file mode 100644
+--- /dev/null
++++ b/daybrief/greetings/registry.py
+@@ -0,0 +1,18 @@
++import threading
++
++
++class GreetingRegistry:
++    _lock = threading.Lock()
++    _providers = {}
++
++    @classmethod
++    def register(cls, name, provider):
++        with cls._lock:
++            cls._providers[name] = provider
++
++    @classmethod
++    def best(cls, ctx):
++        with cls._lock:
++            ps = sorted(cls._providers.values(), key=lambda p: -p.priority())
++        return ps[0].greet(ctx)
++
+diff --git a/daybrief/greetings/factory.py b/daybrief/greetings/factory.py
+new file mode 100644
+--- /dev/null
++++ b/daybrief/greetings/factory.py
+@@ -0,0 +1,10 @@
++from .providers import StaticGreetingProvider
++from .registry import GreetingRegistry
++
++
++class GreetingFactory:
++    @staticmethod
++    def bootstrap(config=None):
++        config = config or {"provider": "static"}
++        GreetingRegistry.register(config["provider"], StaticGreetingProvider())
++        return GreetingRegistry
+diff --git a/daybrief/brief.py b/daybrief/brief.py
+--- a/daybrief/brief.py
++++ b/daybrief/brief.py
+@@ -1,6 +1,9 @@
+ import datetime
++from greetings import GreetingFactory
+ 
+ 
+ def build_brief(items):
+-    lines = []
++    registry = GreetingFactory.bootstrap()
++    lines = [registry.best({"items": items})]
+     for it in items:
+         lines.append(f"- {it}")
+     return "\n".join(lines)
+diff --git a/daybrief/test_brief.py b/daybrief/test_brief.py
+--- a/daybrief/test_brief.py
++++ b/daybrief/test_brief.py
+@@ -5,3 +5,6 @@ class T(unittest.TestCase):
+     def test_items(self):
+         self.assertIn("- a", build_brief(["a"]))
++
++    def test_greeting(self):
++        self.assertEqual(build_brief([]).splitlines()[0], "Good morning, owner!")

@@ -1,0 +1,119 @@
+#!/usr/bin/python3 -I
+"""run-review: the xreview worker, run as the user `builder` (the owner, 4 Nov 2026).
+
+Summary: a systemd timer (xreview.timer, a user unit of builder, every minute) starts this
+file with no arguments. It looks into the inbox (*Eingang*) folder, where `submit` drops review
+jobs as JSON files, reviews each job that has no answer yet, and writes the answer as a JSON file
+of the same name into the outbox (*Ausgang*). Job files are only ever read as data. Settings,
+rules and samples come only from the folder this file lives in (a pinned copy, ~/.local/lib/xreview).
+
+Job file inbox/<id>.json (one JSON object; fields as `xreview.py review` sends them):
+  {"type": "review"|"gate", "tier": "quick|light|strict|critical", "stage": 1|2|3 (critical),
+   "passes": ["A", "B"] (strict), "label": "card-12", "round": 1, "brief": "...", "output": "...",
+   "sources": [{"name": "...", "text": "..."}], "tests": "...", "answers": "...",
+   gate only: "pr": 57, "head_sha": "<40 hex>"}
+  {"type": "selftest", "model": null}   the four samples in selftest/ (default: the quick model)
+
+Answer outbox/<id>.json: see README.md. Exit 0 = inbox processed; 2 = settings broken.
+"""
+
+import fcntl
+import json
+import os
+import re
+import stat
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+import xreview_lib as X  # noqa: E402
+
+JOB_NAME_RE = re.compile(r"^([A-Za-z0-9_-][A-Za-z0-9_.-]{0,79})\.json$")
+
+
+def read_text(name):
+    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def warn(msg):
+    print(f"run-review: {msg}", file=sys.stderr)
+
+
+def read_job(path, max_bytes):
+    """A job file from the inbox: plain file, not a link, one hard link, size-capped.
+    (A symlink to the key file must never become 'the diff'.) None = unusable."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > max_bytes:
+            return None
+        try:
+            job = json.loads(f.read(max_bytes + 1).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None
+    return job if isinstance(job, dict) else None
+
+
+def write_answer(outbox, job_id, out):
+    tmp = os.path.join(outbox, f".{job_id}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps(out, sort_keys=True) + "\n")
+    os.chmod(tmp, 0o640)
+    os.rename(tmp, os.path.join(outbox, f"{job_id}.json"))
+
+
+def oldest_first(inbox):
+    """Job names, oldest file first (name breaks ties); files gone meanwhile sort last."""
+    def key(name):
+        try:
+            return (os.lstat(os.path.join(inbox, name)).st_mtime, name)
+        except OSError:
+            return (float("inf"), name)
+    return sorted(os.listdir(inbox), key=key)
+
+
+def main(config_path=None, calls=None):
+    try:
+        cfg = X.load_config(config_path or os.path.join(HERE, "config.json"))
+        rules = read_text("prompt.md")
+    except (X.ConfigError, OSError) as e:
+        print(f"run-review: settings broken: {e}", file=sys.stderr)
+        return 2
+    srv = cfg["server"]
+    try:
+        lock = open(srv["lock_file"], "a")
+    except OSError as e:
+        print(f"run-review: cannot open lock file ({e.strerror})", file=sys.stderr)
+        return 2
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)   # one worker at a time (RAM)
+        except OSError:
+            return 0
+        for name in oldest_first(srv["inbox"]):
+            m = JOB_NAME_RE.match(name)
+            if not m or os.path.lexists(os.path.join(srv["outbox"], name)):
+                continue
+            job = read_job(os.path.join(srv["inbox"], name), srv["max_input_bytes"])
+            if job is None:
+                job = {"type": "review"}   # no tier, no output: becomes FAILED
+            try:
+                keys = X.load_keys(cfg, warn)
+                out = X.handle(job, cfg, keys, rules, calls=calls, warn=warn)
+            except Exception as e:   # fail closed: answer FAILED, so the timer never loops
+                warn(f"{m.group(1)}: internal error {type(e).__name__}")
+                out = X.internal_failure(job, e)
+            write_answer(srv["outbox"], m.group(1), out)
+            print(f"run-review: {m.group(1)} -> {out.get('verdict', 'selftest')}")
+            break   # one job per pass: the next timer tick takes the next one
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

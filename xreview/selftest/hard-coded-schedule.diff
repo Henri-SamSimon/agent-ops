@@ -1,0 +1,42 @@
+diff --git a/disk-cleanup/weekly_report.py b/disk-cleanup/weekly_report.py
+new file mode 100644
+--- /dev/null
++++ b/disk-cleanup/weekly_report.py
+@@ -0,0 +1,27 @@
++"""Weekly disk report for the owner (runs every minute from cron, sends on Sunday 18:00)."""
++import datetime
++import shutil
++import subprocess
++
++
++def report_text(path="/"):
++    u = shutil.disk_usage(path)
++    return f"Disk: {u.used * 100 // u.total}% used, {u.free // 2**30} GB free."
++
++
++def due(now):
++    return now.weekday() == 6 and now.hour == 18 and now.minute == 0
++
++
++def main():
++    now = datetime.datetime.now()
++    if due(now):
++        subprocess.run(["server", "send", "--to", "telegram", report_text()], check=False)
++
++
++if __name__ == "__main__":
++    main()
++
+diff --git a/disk-cleanup/test_weekly_report.py b/disk-cleanup/test_weekly_report.py
+new file mode 100644
+--- /dev/null
++++ b/disk-cleanup/test_weekly_report.py
+@@ -0,0 +1,8 @@
++import unittest
++from weekly_report import report_text
++
++
++class T(unittest.TestCase):
++    def test_text(self):
++        self.assertTrue(report_text().startswith("Disk: "))
++

@@ -1,0 +1,42 @@
+;; macOS sandbox for the PR's test suites (safe_merge.py, 5 Nov 2026; second checker round 4).
+;; A test runs as the owner's user, so hiding the GitHub login in the environment is no wall. This is:
+;; no network at all, not even local sockets (no GitHub, no Docker, no ssh agent, whatever
+;; credentials a test finds), no writes outside the scratch folder, no reading of the gh login,
+;; ssh keys or keychains, and no starting of processes outside the sandbox.
+;; Parameters: WORK = the scratch folder with the clone; HOME = the user's home.
+(version 1)
+(allow default)
+(deny network*)
+;; writes only into the scratch folder (TMPDIR points there too) and /dev
+(deny file-write*)
+(allow file-write*
+  (subpath (param "WORK"))
+  (subpath "/dev"))
+;; ...but never into the clone's .git (config, hooks, fsmonitor would run in the gate itself,
+;; outside the sandbox, when it checks the clone afterwards); the last matching rule wins
+(deny file-write* (subpath (param "GITDIR")))
+;; no way to start a process outside the sandbox (launchd jobs, LaunchServices, AppleScript)
+(deny process-exec
+  (literal "/bin/launchctl")
+  (literal "/usr/bin/open")
+  (literal "/usr/bin/osascript")
+  (literal "/usr/bin/ssh")
+  (literal "/usr/bin/sudo")
+  ;; copies of them (a test can write into WORK) are caught by their code signature
+  (signing-identifier "com.apple.xpc.launchctl")
+  (signing-identifier "com.apple.open")
+  (signing-identifier "com.apple.osascript")
+  (signing-identifier "com.apple.ssh")
+  (signing-identifier "com.apple.sudo"))
+(deny mach-lookup
+  (global-name "com.apple.coreservices.launchservicesd")
+  (global-name "com.apple.lsd.mapdb")
+  (global-name "com.apple.lsd.modifydb")
+  (global-name "com.apple.coreservices.appleevents"))
+(deny file-read*
+  (subpath (string-append (param "HOME") "/.config/gh"))
+  (subpath (string-append (param "HOME") "/.ssh"))
+  (subpath (string-append (param "HOME") "/Library/Keychains")))
+(deny mach-lookup
+  (global-name "com.apple.SecurityServer")
+  (global-name "com.apple.securityd"))

@@ -1,0 +1,22 @@
+# xreview.service: one pass over the analyzer's inbox (xreview/run-review).
+#
+# A USER unit of the user builder (the owner, 4 Nov 2026: the Cursor CLI runs as builder; builder has
+# linger on). Installed to ~/.config/systemd/user/. Started every minute by xreview.timer; it
+# reviews each job in ~/.local/share/xreview/inbox that has no answer yet in the outbox, then exits.
+# Logs: journalctl --user -u xreview.service      Review log: ~/.local/state/xreview/reviews.jsonl
+
+[Unit]
+Description=xreview: the analyzer reviews queued jobs
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/lib/xreview/run-review
+# worst case (upper bound): selftest = 4 samples x (Grok 1500 + Composer fallback 300 s) = 120 min;
+# a strict review runs its two passes at the same time, so it takes no longer than one pass (30 min;
+# 35 min with the night swap, 1800 + 300 s)
+TimeoutStartSec=120min
+# the Cursor CLI is a Node app (about 0.5 GB per forum reports, unverified); strict runs two at
+# once, so the cap is two of them plus headroom
+MemoryMax=1600M
+CPUQuota=100%
+NoNewPrivileges=yes

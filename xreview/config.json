@@ -1,0 +1,97 @@
+{
+  "_about": "xreview (the analyzer) settings. The owner tunes models, tiers, the pool rule, rounds and fallbacks here, not in code. README.md explains each key; the review policy in words is schema/BUILD-STRATEGY.md §6.",
+
+  "models": {
+    "grok-4.7-high-fast": {"provider": "cursor", "pool": "cursor", "usd_per_mtok_in": 1.25, "usd_per_mtok_out": 10.0, "timeout_s": 1500, "_note": "raised from 900 on 18 Nov 2026 after a gate round on PR #180 timed out in both strict passes (the owner's yes: raw/owner/2026-11-18/2026-11-18-grok-timeout-raise-owner.md)"},
+    "grok-4.7-high":      {"provider": "cursor", "pool": "cursor", "usd_per_mtok_in": 0.63, "usd_per_mtok_out": 5.0,  "timeout_s": 1800, "_note": "non-fast Grok high: slower, about half the price (Cursor price list 12 Nov 2026); night only, once its selftest passes"},
+    "grok-4.7-medium":    {"provider": "cursor", "pool": "cursor", "usd_per_mtok_in": 1.25, "usd_per_mtok_out": 10.0, "timeout_s": 600},
+    "composer-2.5":       {"provider": "cursor", "pool": "cursor", "usd_per_mtok_in": 1.25, "usd_per_mtok_out": 10.0, "timeout_s": 300},
+    "gpt-5.6-sol-high":   {"provider": "cursor", "pool": "other",  "usd_per_mtok_in": 4.0,  "usd_per_mtok_out": 20.0},
+    "claude-fable-5-2":   {"provider": "claude", "pool": null,     "usd_per_mtok_in": 8.0, "usd_per_mtok_out": 40.0, "timeout_s": 900},
+    "claude-opus-5-5":    {"provider": "claude", "pool": null,     "usd_per_mtok_in": 5.0, "usd_per_mtok_out": 25.0, "timeout_s": 900, "_note": "strict critic; runs on the Claude Max subscription, the prices only feed the estimate when the CLI reports no cost (unverified)"},
+    "claude-sonnet-5-5":  {"provider": "claude", "pool": null,     "usd_per_mtok_in": 3.0, "usd_per_mtok_out": 15.0, "timeout_s": 900, "_note": "light critic (the owner, 25 Nov 2026); Claude Max subscription, prices only for the estimate (unverified)"}
+  },
+
+  "tiers": {
+    "quick":    {"model": "grok-4.7-medium", "_note": "for now; integration decides: keep it only if it passes the 4 selftest samples, else composer-2.5"},
+    "light":    {"model": "grok-4.7-high-fast"},
+    "strict":   {"model": "grok-4.7-high-fast"},
+    "critical": {"stage_2_model": "claude-fable-5-2"}
+  },
+
+  "_built_by_note": "the owner, 12 Nov 2026: the builder's model sets a default tier; the final tier is the highest of the asked tier, the risk floor and this default, so it never lowers a tier.",
+  "built_by_default_tier": {"haiku": "quick", "sonnet": "quick", "opus": "light", "fable": "strict"},
+  "built_by_unknown_tier": "light",
+
+  "night": {"tz": "Europe/Vienna", "from": "23:00", "to": "07:30", "swap": {"grok-4.7-high-fast": "grok-4.7-high"},
+            "_note": "the owner 12 Nov 2026: slower, cheaper models at night; the owner 25 Nov: \"most grok analyzing sessions run through the night with grok high and normal\". On since 25 Nov (manager, option A): selftest 3 of 4, planted-bug STOP instead of FIX, bug found, same on 12 Nov (raw/system/2026-11-25-selftest-grok-4.7-high.md). Watch night STOPs in t; on STOPs for non-deletion code set swap to {}."},
+  "critic": {"model_light": "claude-sonnet-5-5", "model_strict": "claude-opus-5-5",
+             "night_queue": "~/.local/state/xreview/night-queue",
+             "_note": "the owner, 25 Nov 2026 (replaces day mode): every gate and review starts with one fresh Claude agent, the critic. Strength strict (Opus) for HIGH, security, important work, strict or critical tiers; else light (Sonnet). By day a MEDIUM gate PASS off the important list is queued in night_queue for the strict critic's night re-check; LOW never. README: Critic first."},
+  "urgent": {"max_per_day": 4,
+             "_note": "the owner, 2 Dec 2026: \"build all 4\" (cap 2 -> 4 urgent day passes for the whole system). The owner, 25 Nov 2026: \"The manager decides the urgency\"; design S, 26 Nov (\"1S\"). The Grok stage of important work runs at night; by day only a job with urgent (a one-line reason; safe_merge --urgent) gets one pass on tiers.light's model, at most max_per_day per Vienna day, counted from reviews.jsonl (results with a verdict only). Without it the day gate answers FAILED 'night only'."},
+  "important": {"paths": ["CLAUDE.md", ".claude/", "schema/BUILD-STRATEGY.md", "schema/WORKFLOW.md",
+                          "MIND.md", "BUILDER.md", "REVIEWER-LOOP.md", "RETRO.md", "loop/gate.py", "mergegate/", "xreview/", "root-runner/", "deploy-runner/",
+                          "disk-cleanup/", "private-data/", "*sudoers*", "*allowlist*", "*send*.py", "*telegram*",
+                          "quickchange/qc.py",
+                          "*budget*", "*billing*", "*payment*", "*delete*", "_to_delete/",
+                          "desk/tools/memory*", "desk/tests/test_memory.py", "*lock_canary*", "desk/tests/test_lock.py",
+                          "*.service", "*.timer", "systemd/", "install/"],
+                "_note": "the owner, 25 Nov 2026: \"important list is complete\". Plus HIGH, --security, --important (set by the caller). Only this work goes on to Grok strict, after a critic PASS."},
+  "night_recheck": {"enabled": true, "from": "23:00", "to": "07:30", "max_reviews": 6, "min_minutes_to_start": 30,
+                    "same_error_max": 3, "max_attempts": 2, "pool_headroom_pct": 5, "lock_poll_s": 30, "gap_after_review_s": 90,
+                    "log": "~/.local/state/xreview/night-recheck.jsonl",
+                    "show_cmd": ["ssh", "builder", "python3", "/home/builder/.local/lib/xreview/night_recheck.py", "show"],
+                    "_note": "the owner 15 Nov 2026 (brief 2026-11-16-night-recheck); simpler shape the owner 20 Nov 2026 (briefs/2026-11-20-night-recheck-simpler-design.md). xreview-night.timer starts night_recheck.py run once a night (its time is in the timer file); one process reviews the day PASSes in critic.night_queue with their night_tier (strict critic since 25 Nov 2026), oldest first, until to. Done = a verdict line in log (append-only, keyed by file name + sha256); queue files are never moved. Brakes: max_reviews per night; no start with less than min_minutes_to_start left; the pool rule with pool_headroom_pct of room for the day; the same failure same_error_max times in a row; at most max_attempts per file version (a start without a result counts as one). lock_poll_s: how often it retries server.lock_file. gap_after_review_s: the pause between two reviews, longer than the worker's 60 s timer, so a day job queued at night gets the lock in between. enabled false = the next run reviews nothing."},
+  "gpt_enabled": false,
+  "gpt_model": "gpt-5.6-sol-high",
+  "fallbacks": ["composer-2.5"],
+  "judge": {"enabled": true, "model": "claude-opus-5-5", "pool_max_pct": 65,
+            "max_rounds_per_label": 12, "max_usd_per_label": 15, "same_must_ratio": 0.8, "max_failed_asks": 2,
+            "budget_counts_from": "2026-12-03T22:00:00Z",
+            "gate_paths": ["mergegate/", "xreview/"],
+            "_note": "the owner, 27 Nov 2026 (\"yes to all three\") and 3 Dec 2026 (\"I only review the results\"): the round judge and the budget per label. enabled false = a limit STOP stands (the budget still brakes). max_rounds_per_label, max_usd_per_label: the budget; budget_counts_from (UTC): its start. max_failed_asks: with the budget used up, so many failed judge calls (a provider error) per label, then no further ask. same_must_ratio: how alike two must texts at the same file are to count as 'the same must came back' (a fact for the judge). Raising a budget key or moving the date later loosens a brake: it needs the owner's yes. Rules: README 'Rounds and history' (the note at its start) and 'The round judge', judge.md."},
+  "cited": {"enabled": true, "max_files": 12, "max_file_bytes": 16000, "max_total_bytes": 40000,
+            "prompt_reserve_bytes": 30000,
+            "_note": "brief 2026-11-17-reviewer-cited-files (the owner's option 2, 17 Nov 2026). The gate (and review --cite-repo) adds the repo files a diff's added lines cite (relative Markdown links, backticked paths with :N or lines N-M), read at the PR head, as one read-only source 'Cited files (at PR head <sha>)'. Simpler design (the owner's option A, 22 Nov 2026): a cited file is shown whole when its size (from git ls-tree, before reading) is at most max_file_bytes, else not at all; cited lines are only a hint in the header. One budget: max_total_bytes and never more than the prompt can spare (the smaller max_prompt_bytes minus brief, diff and prompt_reserve_bytes for rules and earlier rounds); at most max_files files. Files left out for size or count are only counted: 'N more cited files not shown (cap)', no paths. Secret-like names and raw lines content_check refuses are never sent; the checker comes from main's checkout, pinned by the merge gate. enabled false = no section."},
+  "max_significant_rounds": 3,
+  "max_rounds_converging": 6,
+
+  "pools": {"cursor": {"stop_pct": 70, "pct_per_usd": 0.35, "blind_pct_per_day": 2.0},
+            "other":  {"stop_pct": 70, "pct_per_usd": 0.35, "blind_pct_per_day": 2.0}},
+  "pool_reading": {"state_file": "~/.config/xreview/pools.json", "max_reading_age_h": 168,
+                   "nudge_after_h": 72, "nudge_margin_pct": 10, "unknown_line_usd": 5.0,
+                   "_note": "estimate = last reading + own logged spend x pct_per_usd + blind_pct_per_day per day (the owner, 15 Nov 2026: option A). pct_per_usd 0.35 from the readings 10->13 Nov (21 % / $62.27) and 13->15 Nov (19 % / $55.20); the 5->10 Nov window crosses the 7 Nov reset and is left out. Other pool: no data (the owner's own use), same factor. blind 2 %/day and a nudge after 72 h until a third clean window confirms the factor (Claude review, 15 Nov). Weekly pool since the X Subscription (the owner, 24 Nov 2026: \"Yes, weekly 80 %\"): cursor stop 90 -> 80, auto_grant pool_max_pct 85 -> 75; the owner, 25 Nov 2026 (\"let's say 70%\", the Grok bot needs the rest of the pool): cursor stop 80 -> 70, auto_grant 75 -> 65; an optional resets_at in the reading restarts the estimate from 0 after the weekly reset (README, pool rule)."},
+
+  "server": {
+    "key_file": "~/.config/xreview/cursor.env",
+    "state_dir": "~/.local/state/xreview",
+    "inbox": "/home/builder/.local/share/xreview/inbox",
+    "outbox": "/home/builder/.local/share/xreview/outbox",
+    "lock_file": "/home/builder/.local/state/xreview/review.lock",
+    "path": "~/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+    "max_input_bytes": 2000000,
+    "max_prompt_bytes": 120000,
+    "timeout_s": 420
+  },
+
+  "cursor": {
+    "bins": ["agent", "cursor-agent"],
+    "args": ["-p", "--trust", "--output-format", "json", "--mode", "ask", "--model", "{model}"],
+    "deny": ["Read(**)", "Read(/**)", "Write(**)", "Write(/**)", "Shell(*)", "WebFetch(*)", "Mcp(*:*)"]
+  },
+
+  "claude": {
+    "bins": ["claude"],
+    "args": ["-p", "--model", "{model}", "--effort", "{effort}", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--output-format", "json"],
+    "effort": "high",
+    "max_prompt_bytes": 800000,
+    "token_file": "~/.config/builder/env"
+  },
+
+  "client": {
+    "submit_cmd": ["ssh", "builder", "python3", "/home/builder/.local/lib/xreview/xreview.py", "submit"],
+    "wait_s": 5400,
+    "queue_max_s": 21600
+  }
+}

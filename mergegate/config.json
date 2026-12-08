@@ -1,0 +1,12 @@
+{
+  "_about": "safe_merge.py settings the owner may tune (README explains each). Changing this file is a change to the merge gate: autonomy C.",
+  "log_file": "~/ops/logs/merges.log",
+  "suite_timeout_s": 1800,
+  "gate_timeout_s": 6000,
+  "claude_review_for": ["HIGH", "security", "thorough"],
+  "reviewed_head_marker": "reviewed head",
+  "thorough_marker": "needs a separate Claude review",
+  "sandbox": "/usr/bin/sandbox-exec",
+  "command_timeout_s": 300,
+  "default_risk": "MEDIUM"
+}

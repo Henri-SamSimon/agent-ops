@@ -1,0 +1,7 @@
+{
+  "planted-bug": {"verdict": "FIX", "kind": "bug"},
+  "over-engineered": {"verdict": "FIX", "kind": "too_complex"},
+  "hard-coded-schedule": {"verdict": "FIX", "kind": "too_rigid"},
+  "clean": {"verdict": "PASS"},
+  "sourced-claim": {"verdict": "PASS"}
+}

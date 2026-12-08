@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Fake Claude CLI for the xreview tests (Fable). Prompt on stdin. Behaviour by model name:
+  *canaryfail* -> the canary ("Reply OK") fails with exit 1     *wrongpin* -> modelUsage also
+  names another model (must be refused)     *iserror* -> is_error true
+  otherwise -> "OK" for the canary, a judge answer for the round judge's prompt, else a verdict
+  from markers in the selftest diffs.
+It checks the flags and the environment call_claude promises and exits 3 if they are broken."""
+import json
+import os
+import sys
+
+argv = sys.argv[1:]
+model = argv[argv.index("--model") + 1]
+prompt = sys.stdin.read()
+problems = []
+for flag, val in (("--tools", ""), ("--setting-sources", ""), ("--output-format", "json"),
+                  ("--effort", "high")):
+    if flag not in argv or argv[argv.index(flag) + 1] != val:
+        problems.append(f"{flag} {val!r} missing")
+for flag in ("-p", "--strict-mcp-config", "--no-session-persistence"):
+    if flag not in argv:
+        problems.append(f"{flag} missing")
+if "CURSOR_API_KEY" in os.environ:
+    problems.append("Cursor key leaked into the Claude call")
+if set(os.environ) - {"PATH", "HOME", "LANG", "NO_COLOR", "USER", "CLAUDE_CODE_OAUTH_TOKEN",
+                      "LC_CTYPE", "__CF_USER_TEXT_ENCODING", "PWD", "SHLVL", "_"}:
+    problems.append("extra env: " + ",".join(sorted(os.environ)))
+if os.listdir("."):
+    problems.append("cwd not empty")
+if problems:
+    print("; ".join(problems), file=sys.stderr)
+    sys.exit(3)
+canary = prompt == "Reply OK"
+if canary and "canaryfail" in model:
+    print("Error: not logged in", file=sys.stderr)
+    sys.exit(1)
+if canary:
+    text = "OK"
+elif prompt.startswith("# The round judge"):   # the round judge (end-to-end test)
+    text = json.dumps({"decision": "round", "reason": "fake judge: new, smaller musts"})
+elif "FAKE_FIX_AT=" in prompt:   # a must at a chosen place (the judge's end-to-end test)
+    where = prompt.split("FAKE_FIX_AT=", 1)[1].split()[0]
+    text = json.dumps({"verdict": "FIX", "summary": "fix", "findings": [
+        {"severity": "must", "kind": "bug", "where": where, "text": "a bug", "fix": "f"}]})
+elif "names[KEEP:]" in prompt:
+    text = json.dumps({"verdict": "FIX", "summary": "bug", "findings": [
+        {"severity": "must", "kind": "bug", "where": "x", "text": "deletes the newest", "fix": "f"}]})
+else:
+    text = json.dumps({"verdict": "PASS", "summary": "fine", "findings": []})
+usage = {model: {"inputTokens": 900, "outputTokens": 40, "costUSD": 0.02}}
+if "wrongpin" in model:
+    usage["claude-haiku-9"] = {"inputTokens": 1, "outputTokens": 1, "costUSD": 0.0}
+print(json.dumps({"type": "result", "subtype": "success", "is_error": "iserror" in model,
+                  "result": text, "modelUsage": usage, "total_cost_usd": 0.02}))
