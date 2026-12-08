@@ -67,19 +67,19 @@ The job test needs bash, git and Python 3.11+. Exit code 0 means every check pas
 
 ```mermaid
 flowchart LR
-  internet((Internet)) --> server[Server: public entry, always-on services]
   subgraph mesh [Private Tailscale mesh, WireGuard]
     main[Main machine: the manager]
-    server
     box[Worker box: headless workers]
     mini[Mac mini, ordered: later the main worker machine]
   end
+  server[Server: public entry, always-on services]
   main -- push base, fetch branch --> box
-  main -- deploys --> server
+  main -- ssh, deploys --> server
 ```
 
-- **Network.** Every device joins one private Tailscale mesh network (built on WireGuard). Only
-  the server is reachable from the internet; the home machines have no ports open to it.
+- **Network.** The main machine and the worker box join one private Tailscale mesh network (built
+  on WireGuard); the main machine reaches the worker box through it. The server is a
+  separate public machine that the main machine reaches over ssh.
 - **Roles.** The main machine runs the manager. The server is the public entry point and runs
   the always-on services. The worker box runs headless worker agents. A Mac mini (ordered)
   becomes the main worker machine later.
